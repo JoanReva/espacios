@@ -168,6 +168,27 @@ def ver_espacio(
     }
 
 
+class NuevoMensaje(BaseModel):
+    texto: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("texto")
+    @classmethod
+    def validar_texto(cls, texto: str) -> str:
+        # Incluir el espacio de ancho cero BOM que JavaScript también trata como blanco.
+        if not texto.replace("\ufeff", "").strip():
+            raise ValueError("Escribe un mensaje")
+        return texto
+
+
+def _mensaje(mensaje_id: str, texto: str, enviado_en: str, autor: sqlite3.Row) -> dict:
+    return {
+        "id": mensaje_id,
+        "texto": texto,
+        "enviado_en": enviado_en,
+        "autor": {campo: autor[campo] for campo in ("id", "nombre", "empresa")},
+    }
+
+
 @router.get("/espacios/{espacio_id}/mensajes")
 def listar_mensajes(
     espacio_id: str,
@@ -180,19 +201,33 @@ def listar_mensajes(
         _espacio_accesible(conn, usuario, espacio_id)
         filas = conn.execute(
             """
-            SELECT m.id, m.texto, m.enviado_en, u.id AS autor_id, u.nombre, u.empresa
+            SELECT m.id AS mensaje_id, m.texto, m.enviado_en, u.id, u.nombre, u.empresa
             FROM mensajes m JOIN usuarios u ON u.id = m.autor_id
             WHERE m.espacio_id = ?
             ORDER BY m.enviado_en ASC, m.rowid ASC
             """,
             (espacio_id,),
         ).fetchall()
-    return [
-        {
-            "id": fila["id"],
-            "texto": fila["texto"],
-            "enviado_en": fila["enviado_en"],
-            "autor": {"id": fila["autor_id"], "nombre": fila["nombre"], "empresa": fila["empresa"]},
-        }
-        for fila in filas
-    ]
+    return [_mensaje(f["mensaje_id"], f["texto"], f["enviado_en"], f) for f in filas]
+
+
+@router.post("/espacios/{espacio_id}/mensajes", status_code=201)
+def enviar_mensaje(
+    espacio_id: str,
+    datos: NuevoMensaje,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+):
+    with conn:
+        # Evitar que un cierre o una baja se intercale entre la comprobación y la escritura.
+        conn.execute("BEGIN IMMEDIATE")
+        espacio = _espacio_accesible(conn, usuario, espacio_id)
+        if espacio["estatus"] == "cerrado":
+            raise HTTPException(status_code=409, detail="El espacio está cerrado")
+        mensaje_id = f"msg-{uuid.uuid4().hex}"
+        enviado_en = ahora()
+        conn.execute(
+            "INSERT INTO mensajes (id, espacio_id, autor_id, texto, enviado_en) VALUES (?, ?, ?, ?, ?)",
+            (mensaje_id, espacio_id, usuario["id"], datos.texto, enviado_en),
+        )
+    return _mensaje(mensaje_id, datos.texto, enviado_en, usuario)

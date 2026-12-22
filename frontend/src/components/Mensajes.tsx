@@ -14,26 +14,28 @@ interface Props {
 }
 
 export default function Mensajes({ usuarioId, mensajes, error, onReintentar }: Props) {
-  if (error) {
-    return (
-      <>
-        <p className="error">{error}</p>
-        <button className="btn secundario" onClick={onReintentar}>Reintentar</button>
-      </>
-    );
-  }
+  const fallo = error && (
+    <>
+      <p className="error">{error}</p>
+      <button className="btn secundario" onClick={onReintentar}>Reintentar</button>
+    </>
+  );
+  if (!mensajes?.length && fallo) return fallo;
   if (!mensajes) return <p className="cargando">Cargando mensajes...</p>;
   if (mensajes.length === 0) return <p className="vacio">Todavía no hay mensajes en este espacio.</p>;
 
   return (
-    <ol className="mensajes">
-      {mensajes.map(({ id, autor, enviado_en, texto }) => (
-        <li key={id} className={autor.id === usuarioId ? "propio" : undefined}>
-          <strong>{autor.nombre}</strong> · {autor.empresa} ·{" "}
-          <time dateTime={enviado_en}>{horaLocal.format(new Date(enviado_en))}</time>
-          <p>{texto}</p>
-        </li>
-      ))}
-    </ol>
+    <>
+      {fallo}
+      <ol className="mensajes">
+        {mensajes.map(({ id, autor, enviado_en, texto }) => (
+          <li key={id} className={autor.id === usuarioId ? "propio" : undefined}>
+            <strong>{autor.nombre}</strong> · {autor.empresa} ·{" "}
+            <time dateTime={enviado_en}>{horaLocal.format(new Date(enviado_en))}</time>
+            <p>{texto}</p>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }

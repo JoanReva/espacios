@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useSesion } from "../App";
 import Mensajes from "../components/Mensajes";
+import NuevoMensaje from "../components/NuevoMensaje";
 import type { EspacioDetalle, Mensaje, Usuario } from "../types";
 
 export default function Espacio() {
@@ -41,7 +42,11 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
     api
       .mensajes(usuarioId, espacio.id, control.signal)
       .then((lista) => {
-        if (!control.signal.aborted) setMensajes(lista);
+        if (control.signal.aborted) return;
+        setErrorMensajes(null);
+        // Un envío puede confirmarse mientras el historial sigue en tránsito.
+        const ids = new Set(lista.map((m) => m.id));
+        setMensajes((prev) => [...lista, ...(prev ?? []).filter((m) => !ids.has(m.id))]);
       })
       .catch((e: unknown) => {
         if (control.signal.aborted) return;
@@ -122,6 +127,16 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
               setErrorMensajes(null);
               setIntento((prev) => prev + 1);
             }}
+          />
+          <NuevoMensaje
+            usuarioId={usuarioId}
+            espacioId={espacio.id}
+            cerrado={espacio.estatus === "cerrado"}
+            onEnviado={(mensaje) => setMensajes((prev) =>
+              prev?.some((m) => m.id === mensaje.id) ? prev : [...(prev ?? []), mensaje]
+            )}
+            onCerrado={() => setEspacio({ ...espacio, estatus: "cerrado" })}
+            onSinAcceso={(e) => setError({ status: e.status, mensaje: e.message })}
           />
         </aside>
       </div>

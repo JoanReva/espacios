@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from conftest import como
@@ -72,3 +74,63 @@ def test_baja_retira_lectura_pero_conserva_autoria(client, conn):
     resp = client.get(RUTA, headers=como("u-laura"))
     assert resp.status_code == 200
     assert resp.json()[0]["autor"]["id"] == "u-marta"
+
+
+def test_envio_usa_sesion_y_fecha_del_servidor(client):
+    inicio = datetime.now(timezone.utc).replace(microsecond=0)
+    enviados = []
+    for usuario, nombre, empresa in [
+        ("u-laura", "Laura Méndez", "Pepsi"),
+        ("u-marta", "Marta Solís", "Sabritas"),
+    ]:
+        datos = {"texto": "Hola", "autor_id": "u-ruben", "enviado_en": "2000-01-01T00:00:00Z"}
+        resp = client.post(RUTA, headers=como(usuario), json=datos)
+        assert resp.status_code == 201
+        mensaje = resp.json()
+        assert mensaje["id"]
+        fecha = datetime.strptime(mensaje["enviado_en"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        assert inicio <= fecha <= datetime.now(timezone.utc)
+        assert mensaje == {
+            "id": mensaje["id"], "texto": "Hola", "enviado_en": mensaje["enviado_en"],
+            "autor": {"id": usuario, "nombre": nombre, "empresa": empresa},
+        }
+        enviados.append(mensaje)
+    assert enviados[0]["id"] != enviados[1]["id"]
+    assert client.get(RUTA, headers=como("u-marta")).json() == enviados
+
+
+@pytest.mark.parametrize("texto", [
+    "a", "  Hola \n mundo  ", "😀" * 1000, " " + "a" * 998 + " ", "e\u0301" * 500,
+], ids=["uno", "espacios-y-salto", "emoji", "mil", "combinado"])
+def test_envio_conserva_texto(client, conn, texto):
+    resp = client.post(RUTA, headers=como("u-marta"), json={"texto": texto})
+    assert resp.status_code == 201
+    assert resp.json()["texto"] == texto
+    assert conn.execute("SELECT texto FROM mensajes").fetchone()[0] == texto
+
+
+@pytest.mark.parametrize("datos", [
+    {}, {"texto": None}, {"texto": 42}, {"texto": ""}, {"texto": "   "},
+    {"texto": "\t\r\n"}, {"texto": "\u00a0\u2003"}, {"texto": "\u0085"}, {"texto": "\ufeff"},
+    {"texto": "😀" * 1001}, {"texto": "a" * 1000 + " "},
+])
+def test_envio_invalido_no_inserta(client, conn, datos):
+    resp = client.post(RUTA, headers=como("u-laura"), json=datos)
+    assert resp.status_code == 422
+    assert conn.execute("SELECT COUNT(*) FROM mensajes").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("headers, espacio, estado", [
+    ({}, "esp-001", 401),
+    (como("desconocido"), "esp-001", 401),
+    (como("u-diego"), "esp-001", 403),
+    (como("u-ruben"), "esp-001", 403),
+    (como("u-laura"), "inexistente", 404),
+    (como("u-laura"), "esp-005", 409),
+    (como("u-marta"), "esp-005", 409),
+    (como("u-ruben"), "esp-005", 403),
+])
+def test_envio_requiere_participacion_y_espacio_abierto(client, conn, headers, espacio, estado):
+    resp = client.post(f"/api/espacios/{espacio}/mensajes", headers=headers, json={"texto": "Hola"})
+    assert resp.status_code == estado
+    assert conn.execute("SELECT COUNT(*) FROM mensajes").fetchone()[0] == 0

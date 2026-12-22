@@ -330,6 +330,19 @@ a {
   font-size: 14px;
 }
 
+.nuevo-mensaje {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.nuevo-mensaje input[type="text"] {
+  min-width: 0;
+  margin-top: 0;
+}
+.borrador {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .mensajes {
   list-style: none;
   margin: 0;

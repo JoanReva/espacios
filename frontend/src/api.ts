@@ -47,6 +47,11 @@ export const api = {
     request<EspacioDetalle>(`/api/espacios/${id}`, usuarioId, { signal }),
   mensajes: (usuarioId: string, id: string, signal?: AbortSignal) =>
     request<Mensaje[]>(`/api/espacios/${id}/mensajes`, usuarioId, { signal }),
+  enviarMensaje: (usuarioId: string, id: string, texto: string) =>
+    request<Mensaje>(`/api/espacios/${id}/mensajes`, usuarioId, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    }),
   reportes: (usuarioId: string) => request<Reporte[]>("/api/reportes", usuarioId),
   crearEspacio: (usuarioId: string, datos: { nombre: string; reporte_id: string; invitados: string[] }) =>
     request<EspacioResumen>("/api/espacios", usuarioId, { method: "POST", body: JSON.stringify(datos) }),
