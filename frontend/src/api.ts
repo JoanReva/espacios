@@ -8,18 +8,30 @@ export class ApiError extends Error {
   }
 }
 
+function extraerDetalle(cuerpo: unknown): string | null {
+  if (!cuerpo || typeof cuerpo !== "object" || !("detail" in cuerpo)) return null;
+
+  const { detail } = cuerpo;
+  if (typeof detail === "string") return detail.trim() || null;
+  if (!Array.isArray(detail)) return null;
+
+  const errores: unknown[] = detail;
+  const mensajes: string[] = [];
+  for (const error of errores) {
+    if (!error || typeof error !== "object" || !("msg" in error)) continue;
+    const mensaje = typeof error.msg === "string" ? error.msg.trim() : "";
+    if (mensaje) mensajes.push(mensaje);
+  }
+  return mensajes.join("; ") || null;
+}
+
 async function request<T>(path: string, usuarioId: string | null, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(init.headers as Record<string, string>) };
   if (usuarioId) headers["X-User-Id"] = usuarioId;
   const resp = await fetch(path, { ...init, headers });
   if (!resp.ok) {
-    let detalle = resp.statusText;
-    try {
-      const cuerpo = await resp.json();
-      if (typeof cuerpo?.detail === "string") detalle = cuerpo.detail;
-    } catch {
-      /* sin cuerpo JSON */
-    }
+    const cuerpo: unknown = await resp.json().catch(() => null);
+    const detalle = extraerDetalle(cuerpo) ?? (resp.statusText.trim() || `Error HTTP ${resp.status}`);
     throw new ApiError(resp.status, detalle);
   }
   return (await resp.json()) as T;
