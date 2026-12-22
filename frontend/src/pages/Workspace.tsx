@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { useEffect, useState } from "react";
+import { api, ApiError } from "../api";
 import { useSesion } from "../App";
 import ListaEspacios from "../components/ListaEspacios";
 import NuevoEspacio from "../components/NuevoEspacio";
@@ -14,27 +14,55 @@ export default function Workspace() {
   const [cerrados, setCerrados] = useState<EspacioResumen[]>([]);
   const [cargando, setCargando] = useState(true);
   const [mostrarNuevo, setMostrarNuevo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [intento, setIntento] = useState(0);
+  const [creado, setCreado] = useState(false);
 
-  const cargar = useCallback(() => {
+  function recargar() {
     setCargando(true);
+    setIntento((prev) => prev + 1);
+  }
+
+  useEffect(() => {
+    let vigente = true;
     Promise.all([
       api.workspace(usuarioId),
       api.espacios(usuarioId, "abierto"),
       api.espacios(usuarioId, "cerrado"),
-    ]).then(([ws, ab, ce]) => {
-      setInfo(ws);
-      setAbiertos(ab);
-      setCerrados(ce);
-      setCargando(false);
-    });
-  }, [usuarioId]);
-
-  useEffect(() => {
-    cargar();
-  }, [cargar]);
+    ])
+      .then(([ws, ab, ce]) => {
+        if (!vigente) return;
+        setInfo(ws);
+        setAbiertos(ab);
+        setCerrados(ce);
+        setCreado(false);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        if (!vigente) return;
+        setError(e instanceof ApiError && e.status === 403
+          ? "No tienes acceso a este workspace."
+          : "No se pudo cargar el workspace.");
+      })
+      .finally(() => {
+        if (vigente) setCargando(false);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [usuarioId, intento]);
 
   if (cargando) {
     return <p className="cargando">Cargando tu workspace...</p>;
+  }
+
+  if (error) {
+    return (
+      <div className="tarjeta">
+        <p className="error">{creado && "El espacio se creó correctamente. "}{error}</p>
+        <button className="btn secundario" onClick={recargar}>Reintentar</button>
+      </div>
+    );
   }
 
   return (
@@ -65,7 +93,8 @@ export default function Workspace() {
           onCancelar={() => setMostrarNuevo(false)}
           onCreado={() => {
             setMostrarNuevo(false);
-            cargar();
+            setCreado(true);
+            recargar();
           }}
         />
       )}
