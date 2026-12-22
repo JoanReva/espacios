@@ -96,19 +96,26 @@ def crear_espacio(
     ws = workspace_de(conn, usuario)
     if _reporte_del_workspace(conn, datos.reporte_id, ws["id"]) is None:
         raise HTTPException(status_code=422, detail="El reporte no pertenece a tu workspace")
+    invitados = dict.fromkeys(datos.invitados)
+    for usuario_id in invitados:
+        invitado = conn.execute("SELECT tipo FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
+        if invitado is None:
+            raise HTTPException(status_code=404, detail="Usuario invitado no encontrado")
+        if invitado["tipo"] != "cliente":
+            raise HTTPException(status_code=422, detail="Solo se puede invitar a clientes")
+
     espacio_id = f"esp-{uuid.uuid4().hex[:8]}"
     creado = ahora()
-    conn.execute(
-        "INSERT INTO espacios (id, workspace_id, reporte_id, nombre, estatus, creado_en, cerrado_en) "
-        "VALUES (?, ?, ?, ?, 'abierto', ?, NULL)",
-        (espacio_id, ws["id"], datos.reporte_id, datos.nombre.strip(), creado),
-    )
-    for usuario_id in datos.invitados:
+    with conn:
         conn.execute(
-            "INSERT OR IGNORE INTO espacio_invitados (espacio_id, usuario_id, invitado_en) VALUES (?, ?, ?)",
-            (espacio_id, usuario_id, creado),
+            "INSERT INTO espacios (id, workspace_id, reporte_id, nombre, estatus, creado_en, cerrado_en) "
+            "VALUES (?, ?, ?, ?, 'abierto', ?, NULL)",
+            (espacio_id, ws["id"], datos.reporte_id, datos.nombre.strip(), creado),
         )
-    conn.commit()
+        conn.executemany(
+            "INSERT INTO espacio_invitados (espacio_id, usuario_id, invitado_en) VALUES (?, ?, ?)",
+            [(espacio_id, usuario_id, creado) for usuario_id in invitados],
+        )
     fila = conn.execute("SELECT * FROM espacios WHERE id = ?", (espacio_id,)).fetchone()
     return _resumen(fila)
 

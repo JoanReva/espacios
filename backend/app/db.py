@@ -12,6 +12,7 @@ def get_conn() -> sqlite3.Connection:
     """Abre una conexión a la base de datos (SQLite)."""
     # check_same_thread=False: FastAPI resuelve dependencias y endpoints en hilos distintos.
     conn = sqlite3.connect(DATABASE_PATH, check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn
 
