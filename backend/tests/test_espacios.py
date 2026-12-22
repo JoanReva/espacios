@@ -1,3 +1,5 @@
+import pytest
+
 from conftest import como
 
 
@@ -45,13 +47,23 @@ def test_cliente_no_puede_abrir_espacio(client):
     assert resp.status_code == 403
 
 
-def test_nombre_vacio_regresa_422(client):
+@pytest.mark.parametrize("nombre", ["", "   ", "\t\n", "x" * 81])
+def test_nombre_invalido_regresa_422(client, conn, nombre):
     resp = client.post(
         "/api/espacios",
-        json={"nombre": "", "reporte_id": "rep-001"},
+        json={"nombre": nombre, "reporte_id": "rep-001"},
         headers=como("u-laura"),
     )
     assert resp.status_code == 422
+    assert conn.execute("SELECT COUNT(*) FROM espacios").fetchone()[0] == 10
+
+
+@pytest.mark.parametrize("nombre", ["x", "x" * 80, "  Prueba  "])
+def test_nombre_valido_se_guarda_sin_espacios_exteriores(client, nombre):
+    resp = client.post("/api/espacios", headers=como("u-laura"),
+                       json={"nombre": nombre, "reporte_id": "rep-001"})
+    assert resp.status_code == 201
+    assert resp.json()["nombre"] == nombre.strip()
 
 
 def test_invitado_ve_detalle(client):

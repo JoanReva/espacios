@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..auth import usuario_actual, workspace_de
 from ..db import db
@@ -85,6 +85,14 @@ class NuevoEspacio(BaseModel):
     reporte_id: str
     invitados: list[str] = Field(default_factory=list)
 
+    @field_validator("nombre")
+    @classmethod
+    def validar_nombre(cls, nombre: str) -> str:
+        nombre = nombre.strip()
+        if not nombre:
+            raise ValueError("Escribe un nombre para el espacio")
+        return nombre
+
 
 @router.post("/espacios", status_code=201)
 def crear_espacio(
@@ -110,7 +118,7 @@ def crear_espacio(
         conn.execute(
             "INSERT INTO espacios (id, workspace_id, reporte_id, nombre, estatus, creado_en, cerrado_en) "
             "VALUES (?, ?, ?, ?, 'abierto', ?, NULL)",
-            (espacio_id, ws["id"], datos.reporte_id, datos.nombre.strip(), creado),
+            (espacio_id, ws["id"], datos.reporte_id, datos.nombre, creado),
         )
         conn.executemany(
             "INSERT INTO espacio_invitados (espacio_id, usuario_id, invitado_en) VALUES (?, ?, ?)",

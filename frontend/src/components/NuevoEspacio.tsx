@@ -33,6 +33,10 @@ export default function NuevoEspacio({ usuarioId, onCreado, onCancelar }: Props)
   async function enviar(ev: FormEvent) {
     ev.preventDefault();
     setError(null);
+    if (!nombre.trim()) {
+      setError("Escribe un nombre para el espacio");
+      return;
+    }
     if (!reporteId) {
       setError("Elige el reporte que vas a compartir");
       return;
