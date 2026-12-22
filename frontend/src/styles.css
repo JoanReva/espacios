@@ -330,6 +330,28 @@ a {
   font-size: 14px;
 }
 
+.mensajes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.mensajes li {
+  border-top: 1px solid var(--borde);
+  padding: 12px 0;
+  font-size: 14px;
+}
+.mensajes .propio {
+  text-align: right;
+}
+.mensajes time {
+  color: var(--gris);
+}
+.mensajes p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 900px) {
   .espacio {
     grid-template-columns: 1fr;

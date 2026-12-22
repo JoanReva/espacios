@@ -2,34 +2,60 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useSesion } from "../App";
-import type { EspacioDetalle } from "../types";
+import Mensajes from "../components/Mensajes";
+import type { EspacioDetalle, Mensaje, Usuario } from "../types";
 
 export default function Espacio() {
   const { id } = useParams<{ id: string }>();
   const { usuario } = useSesion();
-  const usuarioId = usuario!.id;
+  if (!id || !usuario) return null;
+  return <DetalleEspacio key={`${usuario.id}:${id}`} id={id} usuario={usuario} />;
+}
 
+function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
+  const usuarioId = usuario.id;
   const [espacio, setEspacio] = useState<EspacioDetalle | null>(null);
-  const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<{ status: number; mensaje: string } | null>(null);
+  const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
+  const [errorMensajes, setErrorMensajes] = useState<string | null>(null);
+  const [intento, setIntento] = useState(0);
 
   useEffect(() => {
-    if (!id) return;
-    setCargando(true);
-    setError(null);
+    const control = new AbortController();
     api
-      .espacio(usuarioId, id)
-      .then(setEspacio)
+      .espacio(usuarioId, id, control.signal)
+      .then((detalle) => {
+        if (!control.signal.aborted) setEspacio(detalle);
+      })
       .catch((e: unknown) => {
+        if (control.signal.aborted) return;
         if (e instanceof ApiError) setError({ status: e.status, mensaje: e.message });
         else setError({ status: 0, mensaje: "No se pudo cargar el espacio" });
-      })
-      .finally(() => setCargando(false));
+      });
+    return () => control.abort();
   }, [id, usuarioId]);
 
-  const volver = usuario!.tipo === "dueno" ? "/workspace" : "/espacios";
+  useEffect(() => {
+    if (!espacio) return;
+    const control = new AbortController();
+    api
+      .mensajes(usuarioId, espacio.id, control.signal)
+      .then((lista) => {
+        if (!control.signal.aborted) setMensajes(lista);
+      })
+      .catch((e: unknown) => {
+        if (control.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 403) {
+          setError({ status: e.status, mensaje: e.message });
+          return;
+        }
+        setErrorMensajes(e instanceof ApiError ? e.message : "No se pudieron cargar los mensajes");
+      });
+    return () => control.abort();
+  }, [espacio, usuarioId, intento]);
 
-  if (cargando) return <p className="cargando">Cargando el espacio...</p>;
+  const volver = usuario.tipo === "dueno" ? "/workspace" : "/espacios";
+
   if (error) {
     return (
       <div className="tarjeta">
@@ -44,7 +70,7 @@ export default function Espacio() {
       </div>
     );
   }
-  if (!espacio) return null;
+  if (!espacio) return <p className="cargando">Cargando el espacio...</p>;
 
   return (
     <>
@@ -87,7 +113,16 @@ export default function Espacio() {
               </li>
             ))}
           </ul>
-          <p className="vacio">La conversación de este espacio está por construirse.</p>
+          <h3>Mensajes</h3>
+          <Mensajes
+            usuarioId={usuarioId}
+            mensajes={mensajes}
+            error={errorMensajes}
+            onReintentar={() => {
+              setErrorMensajes(null);
+              setIntento((prev) => prev + 1);
+            }}
+          />
         </aside>
       </div>
     </>

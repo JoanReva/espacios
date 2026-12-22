@@ -33,6 +33,13 @@ export interface Invitado {
   invitado_en: string;
 }
 
+export interface Mensaje {
+  id: string;
+  texto: string;
+  enviado_en: string;
+  autor: Pick<Usuario, "id" | "nombre" | "empresa">;
+}
+
 export interface EspacioDetalle extends EspacioResumen {
   workspace_id: string;
   dueno: { id: string; nombre: string; empresa: string };

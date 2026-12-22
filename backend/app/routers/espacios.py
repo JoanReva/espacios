@@ -128,18 +128,22 @@ def crear_espacio(
     return _resumen(fila)
 
 
+def _espacio_accesible(conn: sqlite3.Connection, usuario: sqlite3.Row, espacio_id: str) -> sqlite3.Row:
+    espacio = conn.execute("SELECT * FROM espacios WHERE id = ?", (espacio_id,)).fetchone()
+    if espacio is None:
+        raise HTTPException(status_code=404, detail="Espacio no encontrado")
+    if not _puede_ver(conn, usuario, espacio):
+        raise HTTPException(status_code=403, detail="No tienes acceso a este espacio")
+    return espacio
+
+
 @router.get("/espacios/{espacio_id}")
 def ver_espacio(
     espacio_id: str,
     usuario: sqlite3.Row = Depends(usuario_actual),
     conn: sqlite3.Connection = Depends(db),
 ):
-    espacio = conn.execute("SELECT * FROM espacios WHERE id = ?", (espacio_id,)).fetchone()
-    if espacio is None:
-        raise HTTPException(status_code=404, detail="Espacio no encontrado")
-    if not _puede_ver(conn, usuario, espacio):
-        raise HTTPException(status_code=403, detail="No tienes acceso a este espacio")
-
+    espacio = _espacio_accesible(conn, usuario, espacio_id)
     reporte = _reporte_del_workspace(conn, espacio["reporte_id"], espacio["workspace_id"])
     invitados = conn.execute(
         """
@@ -162,3 +166,33 @@ def ver_espacio(
         "reporte": dict(reporte) if reporte else None,
         "invitados": [dict(i) for i in invitados],
     }
+
+
+@router.get("/espacios/{espacio_id}/mensajes")
+def listar_mensajes(
+    espacio_id: str,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+):
+    # Leer permiso e historial en la misma instantánea, incluso si se retira una invitación.
+    with conn:
+        conn.execute("BEGIN")
+        _espacio_accesible(conn, usuario, espacio_id)
+        filas = conn.execute(
+            """
+            SELECT m.id, m.texto, m.enviado_en, u.id AS autor_id, u.nombre, u.empresa
+            FROM mensajes m JOIN usuarios u ON u.id = m.autor_id
+            WHERE m.espacio_id = ?
+            ORDER BY m.enviado_en ASC, m.rowid ASC
+            """,
+            (espacio_id,),
+        ).fetchall()
+    return [
+        {
+            "id": fila["id"],
+            "texto": fila["texto"],
+            "enviado_en": fila["enviado_en"],
+            "autor": {"id": fila["autor_id"], "nombre": fila["nombre"], "empresa": fila["empresa"]},
+        }
+        for fila in filas
+    ]
