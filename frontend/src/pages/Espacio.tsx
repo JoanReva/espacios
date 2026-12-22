@@ -33,7 +33,11 @@ export default function Espacio() {
   if (error) {
     return (
       <div className="tarjeta">
-        <h3>{error.status === 403 ? "No tienes acceso a este espacio" : error.mensaje}</h3>
+        {error.status === 403 ? (
+          <h3>No tienes acceso a este espacio</h3>
+        ) : (
+          <p className="error">{error.mensaje}</p>
+        )}
         <Link to={volver} className="btn secundario">
           Volver
         </Link>
