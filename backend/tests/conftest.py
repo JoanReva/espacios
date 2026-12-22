@@ -1,22 +1,24 @@
-import os
-import tempfile
-from pathlib import Path
-
 import pytest
+from fastapi.testclient import TestClient
 
-# La base de pruebas se crea en una carpeta temporal para no tocar data/app.db
-_TMP = Path(tempfile.mkdtemp(prefix="espacios-test-"))
-os.environ["DATABASE_PATH"] = str(_TMP / "test.db")
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
+from app import db
+from app.main import app
 
 
 @pytest.fixture()
-def client():
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATABASE_PATH", tmp_path / "test.db")
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture()
+def conn(client):
+    conexion = db.get_conn()
+    try:
+        yield conexion
+    finally:
+        conexion.close()
 
 
 def como(usuario_id: str) -> dict:
