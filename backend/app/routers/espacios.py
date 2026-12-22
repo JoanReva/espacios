@@ -73,6 +73,13 @@ def listar_espacios(
     return [_resumen(f) for f in filas]
 
 
+def _reporte_del_workspace(conn: sqlite3.Connection, reporte_id: str, workspace_id: str):
+    return conn.execute(
+        "SELECT id, titulo FROM reportes WHERE id = ? AND workspace_id = ?",
+        (reporte_id, workspace_id),
+    ).fetchone()
+
+
 class NuevoEspacio(BaseModel):
     nombre: str = Field(min_length=1, max_length=80)
     reporte_id: str
@@ -87,6 +94,8 @@ def crear_espacio(
 ):
     """Abre un espacio nuevo en el workspace del dueño y deja invitados a los clientes indicados."""
     ws = workspace_de(conn, usuario)
+    if _reporte_del_workspace(conn, datos.reporte_id, ws["id"]) is None:
+        raise HTTPException(status_code=422, detail="El reporte no pertenece a tu workspace")
     espacio_id = f"esp-{uuid.uuid4().hex[:8]}"
     creado = ahora()
     conn.execute(
@@ -116,9 +125,7 @@ def ver_espacio(
     if not _puede_ver(conn, usuario, espacio):
         raise HTTPException(status_code=403, detail="No tienes acceso a este espacio")
 
-    reporte = conn.execute(
-        "SELECT id, titulo FROM reportes WHERE id = ?", (espacio["reporte_id"],)
-    ).fetchone()
+    reporte = _reporte_del_workspace(conn, espacio["reporte_id"], espacio["workspace_id"])
     invitados = conn.execute(
         """
         SELECT u.id, u.nombre, u.empresa, ei.invitado_en
