@@ -19,8 +19,18 @@ def test_dueno_ve_su_workspace(client):
     assert datos["nombre"] == "Pepsi México"
 
 
-def test_metrica_espacios_abiertos(client):
-    resp = client.get("/api/workspace", headers=como("u-laura"))
+def abiertos(client, usuario):
+    resp = client.get("/api/workspace", headers=como(usuario))
     assert resp.status_code == 200
-    datos = resp.json()
-    datos["espacios_abiertos"]
+    return resp.json()["espacios_abiertos"]
+
+
+def test_metrica_espacios_abiertos(client):
+    assert (abiertos(client, "u-laura"), abiertos(client, "u-diego")) == (4, 2)
+
+
+def test_alta_solo_incrementa_su_workspace(client):
+    resp = client.post("/api/espacios", headers=como("u-laura"),
+                       json={"nombre": "Campaña", "reporte_id": "rep-001"})
+    assert resp.status_code == 201
+    assert (abiertos(client, "u-laura"), abiertos(client, "u-diego")) == (5, 2)
