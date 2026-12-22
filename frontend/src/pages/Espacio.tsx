@@ -1,10 +1,47 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useSesion } from "../App";
 import Mensajes from "../components/Mensajes";
 import NuevoMensaje from "../components/NuevoMensaje";
 import type { EspacioDetalle, Mensaje, Usuario } from "../types";
+
+const INTERVALO_SYNC = 10_000;
+const LIMITE_LECTURA = 15_000;
+
+function crearCiclo(consultar: (lectura: AbortSignal) => Promise<void>, signal: AbortSignal) {
+  let temporizador: number | undefined;
+  let consultando = false;
+
+  async function ejecutar() {
+    if (signal.aborted || consultando) return;
+    cancelarTemporizador();
+    consultando = true;
+    // El límite cancela solo esta lectura; salir de la pantalla cancela ambos ciclos.
+    const lectura = new AbortController();
+    const cancelarLectura = () => lectura.abort();
+    signal.addEventListener("abort", cancelarLectura, { once: true });
+    const limite = window.setTimeout(cancelarLectura, LIMITE_LECTURA);
+    try {
+      await consultar(lectura.signal);
+    } finally {
+      window.clearTimeout(limite);
+      signal.removeEventListener("abort", cancelarLectura);
+      consultando = false;
+      if (!signal.aborted) temporizador = window.setTimeout(ejecutar, INTERVALO_SYNC);
+    }
+  }
+
+  function cancelarTemporizador() {
+    window.clearTimeout(temporizador);
+  }
+
+  return { ejecutar, cancelarTemporizador };
+}
+
+function porFecha(a: Mensaje, b: Mensaje) {
+  return a.enviado_en.localeCompare(b.enviado_en);
+}
 
 export default function Espacio() {
   const { id } = useParams<{ id: string }>();
@@ -16,58 +53,87 @@ export default function Espacio() {
 function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
   const usuarioId = usuario.id;
   const [espacio, setEspacio] = useState<EspacioDetalle | null>(null);
-  const [error, setError] = useState<{ status: number; mensaje: string } | null>(null);
+  const [sinAcceso, setSinAcceso] = useState(false);
+  const [errorDetalle, setErrorDetalle] = useState<string | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   const [errorMensajes, setErrorMensajes] = useState<string | null>(null);
-  const [intento, setIntento] = useState(0);
+  const reintentarMensajes = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    if (sinAcceso) return;
     const control = new AbortController();
-    api
-      .espacio(usuarioId, id, control.signal)
-      .then((detalle) => {
-        if (!control.signal.aborted) setEspacio(detalle);
-      })
-      .catch((e: unknown) => {
-        if (control.signal.aborted) return;
-        if (e instanceof ApiError) setError({ status: e.status, mensaje: e.message });
-        else setError({ status: 0, mensaje: "No se pudo cargar el espacio" });
-      });
-    return () => control.abort();
-  }, [id, usuarioId]);
+    const { signal } = control;
+    let historialIniciado = false;
 
-  useEffect(() => {
-    if (!espacio) return;
-    const control = new AbortController();
-    api
-      .mensajes(usuarioId, espacio.id, control.signal)
-      .then((lista) => {
-        if (control.signal.aborted) return;
+    function detener() {
+      control.abort();
+      detalle.cancelarTemporizador();
+      historial.cancelarTemporizador();
+      reintentarMensajes.current = null;
+    }
+
+    function revocarAcceso() {
+      detener();
+      setSinAcceso(true);
+      setEspacio(null);
+      setMensajes(null);
+    }
+
+    const historial = crearCiclo(async (lectura) => {
+      try {
+        const lista = await api.mensajes(usuarioId, id, lectura);
+        if (signal.aborted) return;
         setErrorMensajes(null);
         // Un envío puede confirmarse mientras el historial sigue en tránsito.
         const ids = new Set(lista.map((m) => m.id));
-        setMensajes((prev) => [...lista, ...(prev ?? []).filter((m) => !ids.has(m.id))]);
-      })
-      .catch((e: unknown) => {
-        if (control.signal.aborted) return;
+        setMensajes((prev) => [...lista, ...(prev ?? []).filter((m) => !ids.has(m.id))].sort(porFecha));
+      } catch (e: unknown) {
+        if (signal.aborted) return;
         if (e instanceof ApiError && e.status === 403) {
-          setError({ status: e.status, mensaje: e.message });
+          revocarAcceso();
           return;
         }
         setErrorMensajes(e instanceof ApiError ? e.message : "No se pudieron cargar los mensajes");
-      });
-    return () => control.abort();
-  }, [espacio, usuarioId, intento]);
+      }
+    }, signal);
+
+    const detalle = crearCiclo(async (lectura) => {
+      try {
+        const datos = await api.espacio(usuarioId, id, lectura);
+        if (signal.aborted) return;
+        setErrorDetalle(null);
+        // Una lectura anterior al cierre no debe revertir un 409 recibido por el formulario.
+        setEspacio((prev) => prev?.estatus === "cerrado" && datos.estatus === "abierto"
+          ? { ...datos, estatus: "cerrado", cerrado_en: prev.cerrado_en }
+          : datos);
+        if (!historialIniciado) {
+          historialIniciado = true;
+          void historial.ejecutar();
+        }
+      } catch (e: unknown) {
+        if (signal.aborted) return;
+        if (e instanceof ApiError && e.status === 403) {
+          revocarAcceso();
+          return;
+        }
+        setErrorDetalle(e instanceof ApiError ? e.message : "No se pudo cargar el espacio");
+      }
+    }, signal);
+
+    reintentarMensajes.current = historial.ejecutar;
+    void detalle.ejecutar();
+    return detener;
+  }, [id, usuarioId, sinAcceso]);
 
   const volver = usuario.tipo === "dueno" ? "/workspace" : "/espacios";
 
-  if (error) {
+  if (sinAcceso || (!espacio && errorDetalle)) {
     return (
       <div className="tarjeta">
-        {error.status === 403 ? (
+        {sinAcceso ? (
           <h3>No tienes acceso a este espacio</h3>
         ) : (
-          <p className="error">{error.mensaje}</p>
+          <p className="error">{errorDetalle}</p>
         )}
         <Link to={volver} className="btn secundario">
           Volver
@@ -92,6 +158,8 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
           Volver
         </Link>
       </div>
+
+      {errorDetalle && <p className="error">{errorDetalle}</p>}
 
       <div className="espacio">
         <section className="tarjeta reporte">
@@ -123,20 +191,21 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
             usuarioId={usuarioId}
             mensajes={mensajes}
             error={errorMensajes}
-            onReintentar={() => {
-              setErrorMensajes(null);
-              setIntento((prev) => prev + 1);
-            }}
+            onReintentar={() => reintentarMensajes.current?.()}
           />
           <NuevoMensaje
             usuarioId={usuarioId}
             espacioId={espacio.id}
             cerrado={espacio.estatus === "cerrado"}
             onEnviado={(mensaje) => setMensajes((prev) =>
-              prev?.some((m) => m.id === mensaje.id) ? prev : [...(prev ?? []), mensaje]
+              prev?.some((m) => m.id === mensaje.id) ? prev : [...(prev ?? []), mensaje].sort(porFecha)
             )}
-            onCerrado={() => setEspacio({ ...espacio, estatus: "cerrado" })}
-            onSinAcceso={(e) => setError({ status: e.status, mensaje: e.message })}
+            onCerrado={() => setEspacio((prev) => prev && { ...prev, estatus: "cerrado" })}
+            onSinAcceso={() => {
+              setSinAcceso(true);
+              setEspacio(null);
+              setMensajes(null);
+            }}
           />
         </aside>
       </div>

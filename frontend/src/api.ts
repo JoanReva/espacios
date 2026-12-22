@@ -44,9 +44,9 @@ export const api = {
   espacios: (usuarioId: string, estatus: EstatusEspacio) =>
     request<EspacioResumen[]>(`/api/espacios?estatus=${estatus}`, usuarioId),
   espacio: (usuarioId: string, id: string, signal?: AbortSignal) =>
-    request<EspacioDetalle>(`/api/espacios/${id}`, usuarioId, { signal }),
+    request<EspacioDetalle>(`/api/espacios/${id}`, usuarioId, { signal, cache: "no-store" }),
   mensajes: (usuarioId: string, id: string, signal?: AbortSignal) =>
-    request<Mensaje[]>(`/api/espacios/${id}/mensajes`, usuarioId, { signal }),
+    request<Mensaje[]>(`/api/espacios/${id}/mensajes`, usuarioId, { signal, cache: "no-store" }),
   enviarMensaje: (usuarioId: string, id: string, texto: string) =>
     request<Mensaje>(`/api/espacios/${id}/mensajes`, usuarioId, {
       method: "POST",
