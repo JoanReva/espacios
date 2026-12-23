@@ -36,7 +36,7 @@ export default function MisEspacios() {
           <p>Espacios a los que te han invitado</p>
         </div>
       </div>
-      <ListaEspacios titulo="Espacios abiertos" espacios={abiertos} vacio="Nadie te ha invitado a un espacio todavía." />
+      <ListaEspacios titulo="Espacios abiertos" espacios={abiertos} vacio="No tienes espacios abiertos." />
       <ListaEspacios titulo="Espacios cerrados" espacios={cerrados} vacio="No tienes espacios cerrados." />
     </>
   );
