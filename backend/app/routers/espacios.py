@@ -81,6 +81,17 @@ def _reporte_del_workspace(conn: sqlite3.Connection, reporte_id: str, workspace_
     ).fetchone()
 
 
+def _cliente_para_invitar(conn: sqlite3.Connection, usuario_id: str) -> sqlite3.Row:
+    invitado = conn.execute(
+        "SELECT id, nombre, empresa, tipo FROM usuarios WHERE id = ?", (usuario_id,)
+    ).fetchone()
+    if invitado is None:
+        raise HTTPException(status_code=404, detail="Usuario invitado no encontrado")
+    if invitado["tipo"] != "cliente":
+        raise HTTPException(status_code=422, detail="Solo se puede invitar a clientes")
+    return invitado
+
+
 class NuevoEspacio(BaseModel):
     nombre: str = Field(min_length=1, max_length=80)
     reporte_id: str
@@ -107,11 +118,7 @@ def crear_espacio(
         raise HTTPException(status_code=422, detail="El reporte no pertenece a tu workspace")
     invitados = dict.fromkeys(datos.invitados)
     for usuario_id in invitados:
-        invitado = conn.execute("SELECT tipo FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
-        if invitado is None:
-            raise HTTPException(status_code=404, detail="Usuario invitado no encontrado")
-        if invitado["tipo"] != "cliente":
-            raise HTTPException(status_code=422, detail="Solo se puede invitar a clientes")
+        _cliente_para_invitar(conn, usuario_id)
 
     espacio_id = f"esp-{uuid.uuid4().hex[:8]}"
     creado = ahora()
@@ -200,6 +207,40 @@ def cerrar_espacio(
             raise HTTPException(status_code=409, detail="El espacio ya está cerrado")
         espacio = conn.execute("SELECT * FROM espacios WHERE id = ?", (espacio_id,)).fetchone()
         return _detalle_espacio(conn, espacio)
+
+
+class NuevaInvitacion(BaseModel):
+    usuario_id: str
+
+
+@router.post("/espacios/{espacio_id}/invitados", status_code=201)
+def invitar_cliente(
+    espacio_id: str,
+    datos: NuevaInvitacion,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+):
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _espacio_del_dueno(conn, usuario, espacio_id)
+        cliente = _cliente_para_invitar(conn, datos.usuario_id)
+        invitado_en = ahora()
+        resultado = conn.execute(
+            """
+            INSERT INTO espacio_invitados (espacio_id, usuario_id, invitado_en)
+            VALUES (?, ?, ?)
+            ON CONFLICT (espacio_id, usuario_id) DO NOTHING
+            """,
+            (espacio_id, cliente["id"], invitado_en),
+        )
+        if resultado.rowcount == 0:
+            raise HTTPException(status_code=409, detail="El cliente ya está invitado a este espacio")
+    return {
+        "id": cliente["id"],
+        "nombre": cliente["nombre"],
+        "empresa": cliente["empresa"],
+        "invitado_en": invitado_en,
+    }
 
 
 class NuevoMensaje(BaseModel):

@@ -59,6 +59,8 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   const [errorMensajes, setErrorMensajes] = useState<string | null>(null);
   const reintentarMensajes = useRef<(() => void) | null>(null);
+  // Permite detectar consultas iniciadas antes de que se confirmara una invitación.
+  const versionInvitados = useRef(0);
 
   useEffect(() => {
     if (sinAcceso) return;
@@ -100,13 +102,22 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
 
     const detalle = crearCiclo(async (lectura) => {
       try {
+        const version = versionInvitados.current;
         const datos = await api.espacio(usuarioId, id, lectura);
         if (signal.aborted) return;
         setErrorDetalle(null);
-        // Una lectura anterior al cierre no debe revertir un 409 recibido por el formulario.
-        setEspacio((prev) => prev?.estatus === "cerrado" && datos.estatus === "abierto"
-          ? { ...datos, estatus: "cerrado", cerrado_en: prev.cerrado_en }
-          : datos);
+        // Una lectura en tránsito no debe revertir un alta o cierre confirmado.
+        const conservarInvitados = version !== versionInvitados.current;
+        setEspacio((prev) => {
+          if (!prev) return datos;
+          const conservarCierre = prev.estatus === "cerrado" && datos.estatus === "abierto";
+          return {
+            ...datos,
+            invitados: conservarInvitados ? prev.invitados : datos.invitados,
+            estatus: conservarCierre ? prev.estatus : datos.estatus,
+            cerrado_en: conservarCierre ? prev.cerrado_en : datos.cerrado_en,
+          };
+        });
         if (!historialIniciado) {
           historialIniciado = true;
           void historial.ejecutar();
@@ -212,12 +223,18 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
               setMensajes(null);
             }}
           />
-          {espacio.dueno.id === usuarioId && (
+          {usuario.tipo === "dueno" && espacio.dueno.id === usuarioId && (
             <AccionesDueno
               usuarioId={usuarioId}
               espacioId={espacio.id}
               cerrado={espacio.estatus === "cerrado"}
-              onCerrado={(detalle) => setEspacio((prev) => prev && detalle)}
+              invitados={espacio.invitados}
+              onInvitado={(invitado) => {
+                versionInvitados.current++;
+                setEspacio((prev) => !prev || prev.invitados.some((i) => i.id === invitado.id)
+                  ? prev : { ...prev, invitados: [...prev.invitados, invitado] });
+              }}
+              onCerrado={({ estatus, cerrado_en }) => setEspacio((prev) => prev && { ...prev, estatus, cerrado_en })}
               onYaCerrado={marcarCerrado}
             />
           )}

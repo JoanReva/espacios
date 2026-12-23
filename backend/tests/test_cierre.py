@@ -1,10 +1,8 @@
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from threading import Barrier
 
 import pytest
 
-from conftest import como
+from conftest import como, solicitudes_simultaneas
 
 ESPACIO = "/api/espacios/esp-001"
 MENSAJES = f"{ESPACIO}/mensajes"
@@ -65,18 +63,6 @@ def test_historial_sigue_legible_y_no_admite_envios_despues_del_cierre(client):
         resp = client.get(MENSAJES, headers=headers)
         assert resp.status_code == 200
         assert resp.json() == [enviado.json()]
-
-
-def solicitudes_simultaneas(client, *solicitudes):
-    inicio = Barrier(len(solicitudes))
-
-    def solicitar(solicitud):
-        ruta, headers, datos = solicitud
-        inicio.wait(timeout=5)
-        return client.post(ruta, headers=headers, json=datos)
-
-    with ThreadPoolExecutor(max_workers=len(solicitudes)) as executor:
-        return list(executor.map(solicitar, solicitudes))
 
 
 def test_cierres_simultaneos_tienen_un_solo_exito(client):

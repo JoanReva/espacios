@@ -330,6 +330,13 @@ a {
   font-size: 14px;
 }
 
+.invitacion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 .nuevo-mensaje {
   display: flex;
   gap: 8px;

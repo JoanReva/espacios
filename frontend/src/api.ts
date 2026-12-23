@@ -1,4 +1,4 @@
-import type { EspacioDetalle, EspacioResumen, EstatusEspacio, Mensaje, Reporte, Usuario, Workspace } from "./types";
+import type { EspacioDetalle, EspacioResumen, EstatusEspacio, Invitado, Mensaje, Reporte, Usuario, Workspace } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -38,13 +38,19 @@ async function request<T>(path: string, usuarioId: string | null, init: RequestI
 }
 
 export const api = {
-  usuarios: () => request<Usuario[]>("/api/usuarios", null),
+  usuarios: (signal?: AbortSignal) => request<Usuario[]>("/api/usuarios", null, { signal }),
   me: (usuarioId: string) => request<Usuario>("/api/me", usuarioId),
   workspace: (usuarioId: string) => request<Workspace>("/api/workspace", usuarioId),
   espacios: (usuarioId: string, estatus: EstatusEspacio) =>
     request<EspacioResumen[]>(`/api/espacios?estatus=${estatus}`, usuarioId),
   espacio: (usuarioId: string, id: string, signal?: AbortSignal) =>
     request<EspacioDetalle>(`/api/espacios/${id}`, usuarioId, { signal, cache: "no-store" }),
+  invitarCliente: (usuarioId: string, id: string, clienteId: string) =>
+    request<Invitado>(`/api/espacios/${id}/invitados`, usuarioId, {
+      method: "POST",
+      body: JSON.stringify({ usuario_id: clienteId }),
+      signal: AbortSignal.timeout(15_000),
+    }),
   cerrarEspacio: (usuarioId: string, id: string) =>
     request<EspacioDetalle>(`/api/espacios/${id}/cerrar`, usuarioId, {
       method: "POST",
