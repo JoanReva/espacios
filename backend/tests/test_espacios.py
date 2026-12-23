@@ -6,15 +6,35 @@ from conftest import como
 def test_dueno_lista_sus_abiertos(client):
     resp = client.get("/api/espacios?estatus=abierto", headers=como("u-laura"))
     assert resp.status_code == 200
-    ids = {e["id"] for e in resp.json()}
-    assert ids == {"esp-001", "esp-002", "esp-003", "esp-004"}
+    ids = [e["id"] for e in resp.json()]
+    assert ids == ["esp-003", "esp-002", "esp-001", "esp-004"]
 
 
 def test_dueno_lista_sus_cerrados(client):
     resp = client.get("/api/espacios?estatus=cerrado", headers=como("u-laura"))
     assert resp.status_code == 200
-    ids = {e["id"] for e in resp.json()}
-    assert ids == {"esp-005", "esp-006", "esp-007"}
+    ids = [e["id"] for e in resp.json()]
+    assert ids == ["esp-007", "esp-005", "esp-006"]
+
+
+def test_cliente_ordena_abiertos_por_creacion(client):
+    resp = client.get("/api/espacios?estatus=abierto", headers=como("u-sofia"))
+    assert resp.status_code == 200
+    assert [e["id"] for e in resp.json()] == ["esp-003", "esp-002", "esp-008"]
+
+
+def test_cliente_ordena_cerrados_por_fecha_de_cierre(client, conn):
+    with conn:
+        conn.executemany(
+            "INSERT INTO espacio_invitados (espacio_id, usuario_id, invitado_en) VALUES (?, ?, ?)",
+            [
+                ("esp-007", "u-sofia", "2023-12-01T15:05:00Z"),
+                ("esp-010", "u-sofia", "2024-04-01T15:05:00Z"),
+            ],
+        )
+    resp = client.get("/api/espacios?estatus=cerrado", headers=como("u-sofia"))
+    assert resp.status_code == 200
+    assert [e["id"] for e in resp.json()] == ["esp-007", "esp-010", "esp-006"]
 
 
 def test_estatus_invalido_regresa_422(client):
