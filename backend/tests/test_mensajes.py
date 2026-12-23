@@ -66,14 +66,24 @@ def test_historial_legible_en_cerrado(client, conn, usuario):
     assert [m["texto"] for m in resp.json()] == ["Informe"]
 
 
-def test_baja_retira_lectura_pero_conserva_autoria(client, conn):
-    with conn:
-        conn.execute(INSERTAR, ("msg-1", "esp-001", "u-marta", "Hola", "2026-12-22T12:00:00Z"))
-        conn.execute("DELETE FROM espacio_invitados WHERE espacio_id = 'esp-001' AND usuario_id = 'u-marta'")
-    assert client.get(RUTA, headers=como("u-marta")).status_code == 403
-    resp = client.get(RUTA, headers=como("u-laura"))
-    assert resp.status_code == 200
-    assert resp.json()[0]["autor"]["id"] == "u-marta"
+def test_baja_retira_lectura_pero_conserva_autoria(client, monkeypatch):
+    invitados = "/api/espacios/esp-001/invitados"
+    duena, ruben = como("u-laura"), como("u-ruben")
+    datos = {"usuario_id": "u-ruben"}
+    alta = client.post(invitados, headers=duena, json=datos)
+    assert alta.status_code == 201
+    mensaje = client.post(RUTA, headers=ruben, json={"texto": "Hola"})
+    assert mensaje.status_code == 201
+    assert client.delete(f"{invitados}/u-ruben", headers=duena).status_code == 204
+    assert client.get(RUTA, headers=ruben).status_code == 403
+    for headers in (duena, como("u-marta")):
+        assert client.get(RUTA, headers=headers).json() == [mensaje.json()]
+
+    monkeypatch.setattr("app.routers.espacios.ahora", lambda: "2099-01-01T00:00:00Z")
+    nueva = client.post(invitados, headers=duena, json=datos)
+    assert nueva.status_code == 201
+    assert nueva.json()["invitado_en"] != alta.json()["invitado_en"]
+    assert client.get(RUTA, headers=ruben).json() == [mensaje.json()]
 
 
 def test_envio_usa_sesion_y_fecha_del_servidor(client):

@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
 from ..auth import usuario_actual, workspace_de
@@ -183,7 +183,11 @@ def ver_espacio(
     usuario: sqlite3.Row = Depends(usuario_actual),
     conn: sqlite3.Connection = Depends(db),
 ):
-    return _detalle_espacio(conn, _espacio_accesible(conn, usuario, espacio_id))
+    # Consultar el permiso y los participantes en la misma instantánea ante una baja.
+    with conn:
+        conn.execute("BEGIN")
+        espacio = _espacio_accesible(conn, usuario, espacio_id)
+        return _detalle_espacio(conn, espacio)
 
 
 @router.post("/espacios/{espacio_id}/cerrar")
@@ -241,6 +245,25 @@ def invitar_cliente(
         "empresa": cliente["empresa"],
         "invitado_en": invitado_en,
     }
+
+
+@router.delete("/espacios/{espacio_id}/invitados/{usuario_id}", status_code=204)
+def quitar_cliente(
+    espacio_id: str,
+    usuario_id: str,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+) -> Response:
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _espacio_del_dueno(conn, usuario, espacio_id)
+        resultado = conn.execute(
+            "DELETE FROM espacio_invitados WHERE espacio_id = ? AND usuario_id = ?",
+            (espacio_id, usuario_id),
+        )
+        if resultado.rowcount == 0:
+            raise HTTPException(status_code=404, detail="El cliente no está invitado a este espacio")
+    return Response(status_code=204)
 
 
 class NuevoMensaje(BaseModel):

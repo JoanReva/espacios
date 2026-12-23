@@ -330,6 +330,16 @@ a {
   font-size: 14px;
 }
 
+.participantes .invitado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.participantes .invitado span {
+  overflow-wrap: anywhere;
+}
+
 .invitacion {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

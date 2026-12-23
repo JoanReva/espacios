@@ -33,9 +33,9 @@ def solicitudes_simultaneas(client, *solicitudes):
     inicio = Barrier(len(solicitudes))
 
     def solicitar(solicitud):
-        ruta, headers, datos = solicitud
+        metodo, ruta, headers, datos = solicitud
         inicio.wait(timeout=5)
-        return client.post(ruta, headers=headers, json=datos)
+        return client.request(metodo, ruta, headers=headers, json=datos)
 
     with ThreadPoolExecutor(max_workers=len(solicitudes)) as executor:
         return list(executor.map(solicitar, solicitudes))

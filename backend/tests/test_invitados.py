@@ -9,6 +9,8 @@ INVITADOS = f"{ESPACIO}/invitados"
 DUENA = como("u-laura")
 RUBEN = como("u-ruben")
 DATOS = {"usuario_id": "u-ruben"}
+MARTA = como("u-marta")
+BAJA_MARTA = ("DELETE", f"{INVITADOS}/u-marta", DUENA, None)
 
 
 def test_invitar_concede_acceso_solo_al_espacio_indicado(client, conn):
@@ -104,7 +106,7 @@ def test_invitar_en_cerrado_conserva_historial_y_cierre(client):
 @pytest.mark.parametrize("otro", ["u-ruben", "u-carlos"])
 def test_invitaciones_simultaneas(client, otro):
     respuestas = solicitudes_simultaneas(
-        client, (INVITADOS, DUENA, DATOS), (INVITADOS, DUENA, {"usuario_id": otro}),
+        client, ("POST", INVITADOS, DUENA, DATOS), ("POST", INVITADOS, DUENA, {"usuario_id": otro}),
     )
     assert sorted(r.status_code for r in respuestas) == ([201, 409] if otro == "u-ruben" else [201, 201])
     invitados = client.get(ESPACIO, headers=DUENA).json()["invitados"]
@@ -113,10 +115,109 @@ def test_invitaciones_simultaneas(client, otro):
 
 
 def test_cierre_e_invitacion_simultaneos(client):
-    cierre, alta = solicitudes_simultaneas(client, (f"{ESPACIO}/cerrar", DUENA, None), (INVITADOS, DUENA, DATOS))
+    cierre, alta = solicitudes_simultaneas(
+        client, ("POST", f"{ESPACIO}/cerrar", DUENA, None), ("POST", INVITADOS, DUENA, DATOS),
+    )
     assert cierre.status_code == 200
     assert alta.status_code == 201
     detalle = client.get(ESPACIO, headers=RUBEN).json()
     assert detalle["estatus"] == "cerrado"
     assert detalle["cerrado_en"] == cierre.json()["cerrado_en"]
     assert alta.json() in detalle["invitados"]
+
+
+@pytest.mark.parametrize("estatus", ["abierto", "cerrado"])
+def test_baja_revoca_acceso_sin_alterar_el_espacio(client, estatus):
+    if estatus == "cerrado":
+        assert client.post(f"{ESPACIO}/cerrar", headers=DUENA).status_code == 200
+    antes = client.get(ESPACIO, headers=DUENA).json()
+    workspace = client.get("/api/workspace", headers=DUENA).json()
+    assert client.post(INVITADOS, headers=DUENA, json=DATOS).status_code == 201
+    lista = f"/api/espacios?estatus={estatus}"
+    assert [e["id"] for e in client.get(lista, headers=RUBEN).json()] == ["esp-001"]
+    recursos = (ESPACIO, f"{ESPACIO}/mensajes", "/api/reportes/rep-001/html")
+    for ruta in recursos:
+        assert client.get(ruta, headers=RUBEN).status_code == 200
+
+    baja = client.delete(f"{INVITADOS}/u-ruben", headers=DUENA)
+    assert baja.status_code == 204
+    assert baja.content == b""
+    assert client.get(lista, headers=RUBEN).json() == []
+    for ruta in recursos:
+        assert client.get(ruta, headers=RUBEN).status_code == 403
+    assert client.post(f"{ESPACIO}/mensajes", headers=RUBEN, json={"texto": "Después"}).status_code == 403
+    assert client.get(ESPACIO, headers=MARTA).json() == antes
+    assert client.get("/api/workspace", headers=DUENA).json() == workspace
+    assert client.delete(f"{INVITADOS}/u-ruben", headers=DUENA).status_code == 404
+
+
+@pytest.mark.parametrize(("headers", "espacio", "destino", "estado"), [
+    ({}, "esp-001", "u-marta", 401),
+    (como("desconocido"), "esp-001", "u-marta", 401),
+    (MARTA, "esp-001", "u-marta", 403),
+    (como("u-sofia"), "esp-003", "u-carlos", 403),
+    (RUBEN, "esp-001", "u-marta", 403),
+    (como("u-diego"), "esp-001", "u-marta", 403),
+    (como("u-diego"), "esp-001", "inexistente", 403),
+    (DUENA, "inexistente", "u-marta", 404),
+    (DUENA, "esp-001", "u-ruben", 404),
+    (DUENA, "esp-001", "inexistente", 404),
+    (DUENA, "esp-001", "u-laura", 404),
+])
+def test_baja_rechazada_no_modifica_invitaciones(client, conn, headers, espacio, destino, estado):
+    consulta = "SELECT * FROM espacio_invitados ORDER BY espacio_id, usuario_id"
+    antes = conn.execute(consulta).fetchall()
+    resp = client.delete(f"/api/espacios/{espacio}/invitados/{destino}", headers=headers)
+    assert resp.status_code == estado
+    if estado == 404:
+        esperado = "Espacio no encontrado" if espacio == "inexistente" else "El cliente no está invitado a este espacio"
+        assert resp.json()["detail"] == esperado
+    assert conn.execute(consulta).fetchall() == antes
+
+
+@pytest.mark.parametrize("otro", ["u-marta", "u-ruben"])
+def test_bajas_simultaneas(client, otro):
+    assert client.post(INVITADOS, headers=DUENA, json=DATOS).status_code == 201
+    respuestas = solicitudes_simultaneas(client, BAJA_MARTA, ("DELETE", f"{INVITADOS}/{otro}", DUENA, None))
+    repetida = otro == "u-marta"
+    assert sorted(r.status_code for r in respuestas) == ([204, 404] if repetida else [204, 204])
+    invitados = client.get(ESPACIO, headers=DUENA).json()["invitados"]
+    assert [i["id"] for i in invitados] == (["u-ruben"] if repetida else [])
+
+
+def test_baja_y_envio_simultaneos(client):
+    ruta = f"{ESPACIO}/mensajes"
+    baja, envio = solicitudes_simultaneas(client, BAJA_MARTA, ("POST", ruta, MARTA, {"texto": "En paralelo"}))
+    assert baja.status_code == 204
+    assert envio.status_code in (201, 403)
+    assert client.get(ruta, headers=DUENA).json() == ([envio.json()] if envio.status_code == 201 else [])
+    assert client.post(ruta, headers=MARTA, json={"texto": "Después"}).status_code == 403
+
+
+def test_baja_y_cierre_simultaneos(client):
+    baja, cierre = solicitudes_simultaneas(client, BAJA_MARTA, ("POST", f"{ESPACIO}/cerrar", DUENA, None))
+    assert baja.status_code == 204
+    assert cierre.status_code == 200
+    detalle = client.get(ESPACIO, headers=DUENA).json()
+    assert detalle["estatus"] == "cerrado"
+    assert detalle["cerrado_en"] == cierre.json()["cerrado_en"]
+    assert detalle["invitados"] == []
+
+
+def test_baja_y_alta_simultaneas(client):
+    alta = ("POST", INVITADOS, DUENA, {"usuario_id": "u-marta"})
+    baja, invitacion = solicitudes_simultaneas(client, BAJA_MARTA, alta)
+    assert baja.status_code == 204
+    assert invitacion.status_code in (201, 409)
+    invitados = client.get(ESPACIO, headers=DUENA).json()["invitados"]
+    assert invitados == ([invitacion.json()] if invitacion.status_code == 201 else [])
+
+
+def test_baja_y_lectura_del_detalle_simultaneas(client):
+    antes = client.get(ESPACIO, headers=MARTA).json()
+    baja, lectura = solicitudes_simultaneas(client, BAJA_MARTA, ("GET", ESPACIO, MARTA, None))
+    assert baja.status_code == 204
+    assert lectura.status_code in (200, 403)
+    if lectura.status_code == 200:
+        assert lectura.json() == antes
+    assert client.get(ESPACIO, headers=MARTA).status_code == 403

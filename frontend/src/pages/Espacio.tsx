@@ -5,6 +5,7 @@ import { useSesion } from "../App";
 import AccionesDueno from "../components/AccionesDueno";
 import Mensajes from "../components/Mensajes";
 import NuevoMensaje from "../components/NuevoMensaje";
+import Participantes from "../components/Participantes";
 import type { EspacioDetalle, Mensaje, Usuario } from "../types";
 
 const INTERVALO_SYNC = 10_000;
@@ -59,7 +60,7 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   const [errorMensajes, setErrorMensajes] = useState<string | null>(null);
   const reintentarMensajes = useRef<(() => void) | null>(null);
-  // Permite detectar consultas iniciadas antes de que se confirmara una invitación.
+  // Permite detectar consultas iniciadas antes de confirmar un alta o una baja.
   const versionInvitados = useRef(0);
 
   useEffect(() => {
@@ -106,7 +107,7 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
         const datos = await api.espacio(usuarioId, id, lectura);
         if (signal.aborted) return;
         setErrorDetalle(null);
-        // Una lectura en tránsito no debe revertir un alta o cierre confirmado.
+        // Una lectura en tránsito no debe revertir cambios confirmados.
         const conservarInvitados = version !== versionInvitados.current;
         setEspacio((prev) => {
           if (!prev) return datos;
@@ -154,6 +155,7 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
     );
   }
   if (!espacio) return <p className="cargando">Cargando el espacio...</p>;
+  const esDueno = usuario.tipo === "dueno" && espacio.dueno.id === usuarioId;
 
   function marcarCerrado() {
     setEspacio((prev) => prev && { ...prev, estatus: "cerrado" });
@@ -193,17 +195,18 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
 
         <aside className="tarjeta conversacion">
           <div className="seccion">CONVERSACIÓN</div>
-          <h3>Participantes</h3>
-          <ul className="participantes">
-            <li>
-              <b>{espacio.dueno.nombre}</b> · {espacio.dueno.empresa} · dueño
-            </li>
-            {espacio.invitados.map((i) => (
-              <li key={i.id}>
-                <b>{i.nombre}</b> · {i.empresa}
-              </li>
-            ))}
-          </ul>
+          <Participantes
+            espacio={espacio}
+            usuarioId={usuarioId}
+            esDueno={esDueno}
+            onQuitado={(clienteId) => {
+              versionInvitados.current++;
+              setEspacio((prev) => prev && {
+                ...prev,
+                invitados: prev.invitados.filter((i) => i.id !== clienteId),
+              });
+            }}
+          />
           <h3>Mensajes</h3>
           <Mensajes
             usuarioId={usuarioId}
@@ -225,7 +228,7 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
               setMensajes(null);
             }}
           />
-          {usuario.tipo === "dueno" && espacio.dueno.id === usuarioId && (
+          {esDueno && (
             <AccionesDueno
               usuarioId={usuarioId}
               espacioId={espacio.id}

@@ -25,7 +25,7 @@ function extraerDetalle(cuerpo: unknown): string | null {
   return mensajes.join("; ") || null;
 }
 
-async function request<T>(path: string, usuarioId: string | null, init: RequestInit = {}): Promise<T> {
+async function solicitar(path: string, usuarioId: string | null, init: RequestInit): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(init.headers as Record<string, string>) };
   if (usuarioId) headers["X-User-Id"] = usuarioId;
   const resp = await fetch(path, { ...init, headers });
@@ -34,6 +34,11 @@ async function request<T>(path: string, usuarioId: string | null, init: RequestI
     const detalle = extraerDetalle(cuerpo) ?? (resp.statusText.trim() || `Error HTTP ${resp.status}`);
     throw new ApiError(resp.status, detalle);
   }
+  return resp;
+}
+
+async function request<T>(path: string, usuarioId: string | null, init: RequestInit = {}): Promise<T> {
+  const resp = await solicitar(path, usuarioId, init);
   return (await resp.json()) as T;
 }
 
@@ -51,6 +56,13 @@ export const api = {
       body: JSON.stringify({ usuario_id: clienteId }),
       signal: AbortSignal.timeout(15_000),
     }),
+  quitarCliente: async (usuarioId: string, id: string, clienteId: string): Promise<void> => {
+    // El DELETE devuelve 204 sin cuerpo JSON.
+    await solicitar(`/api/espacios/${id}/invitados/${encodeURIComponent(clienteId)}`, usuarioId, {
+      method: "DELETE",
+      signal: AbortSignal.timeout(15_000),
+    });
+  },
   cerrarEspacio: (usuarioId: string, id: string) =>
     request<EspacioDetalle>(`/api/espacios/${id}/cerrar`, usuarioId, {
       method: "POST",

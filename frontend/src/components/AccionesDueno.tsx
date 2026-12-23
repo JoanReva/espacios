@@ -35,6 +35,11 @@ function InvitarCliente({ usuarioId, espacioId, invitados, onInvitado }: PropsIn
     return () => control.abort();
   }, [intento]);
 
+  // Si otra sesión lo invitó, una baja posterior no debe volver a seleccionarlo.
+  useEffect(() => {
+    if (invitados.some((i) => i.id === clienteId)) setClienteId("");
+  }, [invitados, clienteId]);
+
   if (!clientes) {
     if (!error) return <p className="cargando">Cargando clientes...</p>;
     return (

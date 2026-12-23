@@ -66,7 +66,7 @@ def test_historial_sigue_legible_y_no_admite_envios_despues_del_cierre(client):
 
 
 def test_cierres_simultaneos_tienen_un_solo_exito(client):
-    solicitud = (f"{ESPACIO}/cerrar", DUENA, None)
+    solicitud = ("POST", f"{ESPACIO}/cerrar", DUENA, None)
     respuestas = solicitudes_simultaneas(client, solicitud, solicitud)
     assert sorted(resp.status_code for resp in respuestas) == [200, 409]
     ganador = next(resp for resp in respuestas if resp.status_code == 200)
@@ -76,8 +76,8 @@ def test_cierres_simultaneos_tienen_un_solo_exito(client):
 def test_cierre_y_envio_simultaneos_son_consistentes(client):
     cierre, envio = solicitudes_simultaneas(
         client,
-        (f"{ESPACIO}/cerrar", DUENA, None),
-        (MENSAJES, INVITADA, {"texto": "En paralelo"}),
+        ("POST", f"{ESPACIO}/cerrar", DUENA, None),
+        ("POST", MENSAJES, INVITADA, {"texto": "En paralelo"}),
     )
     assert cierre.status_code == 200
     historial = client.get(MENSAJES, headers=INVITADA)
