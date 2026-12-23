@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useSesion } from "../App";
+import AccionesDueno from "../components/AccionesDueno";
 import Mensajes from "../components/Mensajes";
 import NuevoMensaje from "../components/NuevoMensaje";
 import type { EspacioDetalle, Mensaje, Usuario } from "../types";
@@ -143,6 +144,10 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
   }
   if (!espacio) return <p className="cargando">Cargando el espacio...</p>;
 
+  function marcarCerrado() {
+    setEspacio((prev) => prev && { ...prev, estatus: "cerrado" });
+  }
+
   return (
     <>
       <div className="hero compacto">
@@ -200,13 +205,22 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
             onEnviado={(mensaje) => setMensajes((prev) =>
               prev?.some((m) => m.id === mensaje.id) ? prev : [...(prev ?? []), mensaje].sort(porFecha)
             )}
-            onCerrado={() => setEspacio((prev) => prev && { ...prev, estatus: "cerrado" })}
+            onCerrado={marcarCerrado}
             onSinAcceso={() => {
               setSinAcceso(true);
               setEspacio(null);
               setMensajes(null);
             }}
           />
+          {espacio.dueno.id === usuarioId && (
+            <AccionesDueno
+              usuarioId={usuarioId}
+              espacioId={espacio.id}
+              cerrado={espacio.estatus === "cerrado"}
+              onCerrado={(detalle) => setEspacio((prev) => prev && detalle)}
+              onYaCerrado={marcarCerrado}
+            />
+          )}
         </aside>
       </div>
     </>

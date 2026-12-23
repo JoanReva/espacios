@@ -44,10 +44,7 @@ export default function NuevoMensaje({ usuarioId, espacioId, cerrado, onEnviado,
     <>
       {error && <p className="error">{error}</p>}
       {cerrado ? (
-        <>
-          <p className="vacio">Este espacio está cerrado. Ya no se pueden enviar mensajes.</p>
-          {texto && <p className="borrador">Borrador sin enviar: {texto}</p>}
-        </>
+        <p className="vacio">Este espacio está cerrado. Ya no se pueden enviar mensajes.</p>
       ) : (
         <form className="formulario" onSubmit={enviar}>
           <div className="nuevo-mensaje">

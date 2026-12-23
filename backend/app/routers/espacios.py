@@ -138,13 +138,14 @@ def _espacio_accesible(conn: sqlite3.Connection, usuario: sqlite3.Row, espacio_i
     return espacio
 
 
-@router.get("/espacios/{espacio_id}")
-def ver_espacio(
-    espacio_id: str,
-    usuario: sqlite3.Row = Depends(usuario_actual),
-    conn: sqlite3.Connection = Depends(db),
-):
+def _espacio_del_dueno(conn: sqlite3.Connection, usuario: sqlite3.Row, espacio_id: str) -> sqlite3.Row:
     espacio = _espacio_accesible(conn, usuario, espacio_id)
+    if usuario["tipo"] != "dueno":
+        raise HTTPException(status_code=403, detail="Solo el dueño puede administrar el espacio")
+    return espacio
+
+
+def _detalle_espacio(conn: sqlite3.Connection, espacio: sqlite3.Row) -> dict:
     reporte = _reporte_del_workspace(conn, espacio["reporte_id"], espacio["workspace_id"])
     invitados = conn.execute(
         """
@@ -153,7 +154,7 @@ def ver_espacio(
         WHERE ei.espacio_id = ?
         ORDER BY ei.invitado_en
         """,
-        (espacio_id,),
+        (espacio["id"],),
     ).fetchall()
     dueno = conn.execute(
         "SELECT u.id, u.nombre, u.empresa FROM workspaces w JOIN usuarios u ON u.id = w.dueno_id "
@@ -167,6 +168,38 @@ def ver_espacio(
         "reporte": dict(reporte) if reporte else None,
         "invitados": [dict(i) for i in invitados],
     }
+
+
+@router.get("/espacios/{espacio_id}")
+def ver_espacio(
+    espacio_id: str,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+):
+    return _detalle_espacio(conn, _espacio_accesible(conn, usuario, espacio_id))
+
+
+@router.post("/espacios/{espacio_id}/cerrar")
+def cerrar_espacio(
+    espacio_id: str,
+    usuario: sqlite3.Row = Depends(usuario_actual),
+    conn: sqlite3.Connection = Depends(db),
+):
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _espacio_del_dueno(conn, usuario, espacio_id)
+        resultado = conn.execute(
+            """
+            UPDATE espacios
+            SET estatus = 'cerrado', cerrado_en = ?
+            WHERE id = ? AND estatus = 'abierto'
+            """,
+            (ahora(), espacio_id),
+        )
+        if resultado.rowcount == 0:
+            raise HTTPException(status_code=409, detail="El espacio ya está cerrado")
+        espacio = conn.execute("SELECT * FROM espacios WHERE id = ?", (espacio_id,)).fetchone()
+        return _detalle_espacio(conn, espacio)
 
 
 class NuevoMensaje(BaseModel):
