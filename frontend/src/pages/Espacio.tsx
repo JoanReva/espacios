@@ -166,8 +166,10 @@ function DetalleEspacio({ id, usuario }: { id: string; usuario: Usuario }) {
           <div className="kicker">ESPACIO · {espacio.estatus.toUpperCase()}</div>
           <h1>{espacio.nombre}</h1>
           <p>
-            {espacio.dueno.empresa} con{" "}
-            {espacio.invitados.length > 0 ? espacio.invitados.map((i) => i.empresa).join(", ") : "sin invitados"}
+            {espacio.dueno.empresa}{" "}
+            {espacio.invitados.length > 0
+              ? `con ${espacio.invitados.map((i) => i.empresa).join(", ")}`
+              : "sin invitados"}
           </p>
         </div>
         <Link to={volver} className="btn secundario">
