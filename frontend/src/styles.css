@@ -176,6 +176,8 @@ a {
 }
 .fila .nombre {
   font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .fila .meta {
   color: var(--gris);
